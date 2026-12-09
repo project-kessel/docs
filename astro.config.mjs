@@ -32,7 +32,8 @@ const baseStarlightConfig = {
     starlightOpenAPI([
       {
         base: 'building-with-kessel/reference/http-api',
-        schema: 'https://raw.githubusercontent.com/project-kessel/inventory-api/refs/heads/main/openapi.yaml',
+        // Update this commit SHA when refreshing the Inventory API reference.
+        schema: 'https://raw.githubusercontent.com/project-kessel/inventory-api/7631a102b12e350eec057203fd9aa0f101a0d705/openapi.yaml',
         sidebar: {
           label: "🚧 HTTP API",
         }
