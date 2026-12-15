@@ -55,16 +55,12 @@ const baseStarlightConfig = {
         {
           label: "How To",
           collapsed: true,
-          items: [
-            { autogenerate: { directory: 'building-with-kessel/how-to' } },
-          ]
+          autogenerate: { directory: 'building-with-kessel/how-to' },
         },
         {
           label: "Concepts",
           collapsed: true,
-          items: [
-            { autogenerate: { directory: 'building-with-kessel/concepts' } },
-          ],
+          autogenerate: { directory: 'building-with-kessel/concepts' },
         },
         {
           label: "Reference",
@@ -101,9 +97,7 @@ const baseStarlightConfig = {
         {
           label: "Monitoring Kessel",
           collapsed: true,
-          items: [
-            { autogenerate: { directory: 'running-kessel/monitoring-kessel' } },
-          ]
+          autogenerate: { directory: 'running-kessel/monitoring-kessel' },
         }
       ]
     },
@@ -116,9 +110,7 @@ const baseStarlightConfig = {
         {
           label: "Client API Reference",
           collapsed: true,
-          items: [
-            { autogenerate: { directory: 'contributing/client-api' } },
-          ]
+          autogenerate: { directory: 'contributing/client-api' },
         }
       ]
     },
