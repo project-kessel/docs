@@ -1,5 +1,7 @@
 # Kessel Documentation
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/project-kessel/docs/badge)](https://securityscorecards.dev/viewer/?uri=github.com/project-kessel/docs)
+
 [![Built with Starlight](https://astro.badg.es/v2/built-with-starlight/tiny.svg)](https://starlight.astro.build)
 
 [Kessel Documentation](https://project-kessel.github.io/docs/)

@@ -8,6 +8,9 @@ on:
   # Allows you to run this workflow manually from the Actions tab on GitHub.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     # Only run this job if the repository is the main docs repository
