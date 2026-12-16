@@ -1,11 +1,11 @@
 ---
 title: Migration Pattern Reference
-description: Reference for the five Kessel RBAC migration patterns, including decision tree, request translations, role definitions, and workspace lookup APIs.
+description: Reference for Kessel RBAC migration patterns, including decision tree, request translations, role definitions, and workspace lookup APIs.
 sidebar:
   order: 50
 ---
 
-This document defines the five patterns for migrating permissions from RBAC v1 to Kessel RBAC v2. For the practical step-by-step migration guide, see [Migrate from RBAC v1 to v2](/docs/building-with-kessel/how-to/migrate-from-rbac-v1-to-v2/).
+This document defines patterns for migrating permissions from RBAC v1 to Kessel RBAC v2. For the practical step-by-step migration guide, see [Migrate from RBAC v1 to v2](/docs/building-with-kessel/how-to/migrate-from-rbac-v1-to-v2/).
 
 For permissions schema design, see the [Design Permissions guide](/docs/building-with-kessel/how-to/design-permissions/). For Kessel concepts, see [RBAC Concepts](/docs/building-with-kessel/concepts/rbac/).
 
@@ -25,6 +25,7 @@ This constraint means that the decision of where to check access and where RBAC 
 
 | Category | Pattern | When to Use (all conditions satisfied) | Examples |
 |----------|---------|---------------------------------------|----------|
+| Workspace-aware assets | [0. Local workspace mapping](#pattern-0-local-workspace-mapping-authorization-only) | The service maintains resource-to-workspace membership locally and needs workspace-level authorization without reporting leaf-resource relationships to Kessel | Services that own resource-to-workspace assignment and only need workspace-level access |
 | Workspace-aware assets | [1. Native](#pattern-1-native-workspace-aware-low-cardinality) | Resource is workspace-aware AND EITHER queries return <10k results OR >80% of results are accessible | Workspaces, Hosts (low-cardinality ops) |
 | Workspace-aware assets | [2. Native workspace-level list](#pattern-2-native-workspace-level-list-workspace-aware-high-cardinality) | Resource is workspace-aware AND queries return >10k results AND <80% of results are accessible | Hosts (high-cardinality ops) |
 | Non-workspace-aware assets | [3. Default Workspace](#pattern-3-default-workspace-non-workspace-aware-assets) | Resource is NOT workspace-aware AND can be conceptualized as an "asset" (customer manages CRUD; could be placed in a workspace) | Repositories, SCAP policies |
@@ -36,26 +37,128 @@ This constraint means that the decision of where to check access and where RBAC 
 ## Decision Tree
 
 ```
-Is your resource already Workspace-aware?
-├── Yes (Workspace-aware assets)
-│   ├── Queries return <10k results OR >80% of results are likely accessible?
-│   │   └── Yes → Pattern 1: Native
-│   └── Queries return >10k results AND <80% likely accessible?
-│       └── Yes → Pattern 2: Native workspace-level list
-│
+Is the resource workspace-aware?
+├── Yes
+│   ├── Does authorization need to check the individual resource?
+│   │   (e.g., "Can this host access content enabled by feature X?")
+│   │   ├── No; workspace access is sufficient or a valid proxy
+│   │   │   └── Service maintains workspace mapping locally?
+│   │   │       └── Yes → Pattern 0: Local workspace mapping
+│   │   └── Yes; a workspace check cannot answer this resource-level question
+│   │       ├── Queries return <10k results OR >80% are likely accessible?
+│   │       │   └── Yes → Pattern 1: Native
+│   │       └── Queries return >10k results AND <80% likely accessible?
+│   │           └── Yes → Pattern 2: Native workspace-level list
 └── No
     ├── Could this resource be conceptualized as an "asset"
     │   (customer manages CRUD; could belong in a Workspace)?
     │   └── Yes → Pattern 3: Default Workspace
-    │
-    └── Is this resource the Organization itself (org-wide setting)?
-        ├── Is the setting "asset-centric"
-        │   (applies to workspace/host resources; could be workspace-level in the future)?
-        │   └── Yes → Pattern 4: Root Workspace
-        └── Is the setting NOT asset-centric
-            (would never belong at workspace level)?
-            └── Yes → Pattern 5: Organization-level
+    └── Is this the Organization itself (org-wide setting)?
+        ├── Asset-centric → Pattern 4: Root Workspace
+        └── Not asset-centric → Pattern 5: Organization-level
 ```
+
+---
+
+## Pattern 0: Local Workspace Mapping (Authorization-Only)
+
+### When to Use
+
+Use this pattern when the service is workspace-aware in its own data model: it maintains the resource-to-workspace mapping in its local database, and workspace access is sufficient to answer its authorization questions. No check on the individual resource is needed, or checking its workspace is a valid proxy. For example, a question such as “Can this host access content enabled by feature X?” requires resource-level authorization unless the service's policy can correctly answer it from the host's workspace permission alone.
+
+The service does not report its leaf-resource-to-workspace relationships to Kessel. It uses its local mapping to find a resource's workspace and checks the user's permission on that workspace.
+
+This pattern fits when:
+
+- The service does not need to make authorization decisions with its resource as the subject or grant access directly to individual resources.
+- The service can provide its own resource-to-workspace assignment and does not require its resources to appear in a unified inventory. A common inventory view can instead be assembled by calling service APIs.
+- Other services do not need to manage or rely on this service's resource-to-workspace mapping.
+
+### How It Works
+
+The service needs a reliable local way to look up a resource's workspace ID. A separate mapping table is one recommended approach, but each service can store this association in whatever form fits its application. For example, a PostgreSQL mapping table could be maintained on resource creation or a workspace move:
+
+```sql
+CREATE TABLE resource_workspace (
+  resource_id TEXT PRIMARY KEY,
+  workspace_id UUID NOT NULL
+);
+
+INSERT INTO resource_workspace (resource_id, workspace_id)
+VALUES ($1, $2)
+ON CONFLICT (resource_id)
+DO UPDATE SET workspace_id = EXCLUDED.workspace_id;
+```
+
+### Keeping Workspace Data in Sync
+
+Today, workspace lifecycle events come from RBAC. Subscribe to the RBAC workspace events to learn when a workspace is created, updated, or deleted. Use the workspace ID and operation to refresh any locally cached workspace details and handle deletion according to the service's resource lifecycle rules. These events do not assign the SP's resources to workspaces: the SP remains responsible for updating its local `resource_id`-to-`workspace_id` mapping when it creates a resource or moves it to another workspace.
+
+The current RBAC workspace event body can look like this (the Debezium transport envelope is omitted):
+
+```json
+{
+  "org_id": "12345",
+  "account_number": "67890",
+  "workspace": {
+    "id": "workspace-uuid-789",
+    "name": "Development Environment",
+    "type": "standard",
+    "created": "2026-12-15T10:00:00Z",
+    "modified": "2026-12-15T10:00:00Z"
+  },
+  "operation": "update"
+}
+```
+
+The workspace event stream is planned to move from RBAC to Kessel in **CY27 Q1**. Until then, consume the RBAC events. See the [`insights-rbac` Kafka consumer guide](https://github.com/project-kessel/insights-rbac/blob/master/docs/KAFKA_CONSUMER.md) for the current event payload.
+
+For a detail or write operation, look up the resource's `workspace_id` locally and check the user's permission on that workspace. Use `Check` for reads and `CheckForUpdate` for writes or sensitive reads. Replace the example relation with the workspace permission registered for the operation:
+
+```go
+client.Check(ctx, &v1beta2.CheckRequest{
+    Object:   v2.WorkspaceResource(workspaceID), // workspaceID comes from the local resource mapping
+    Relation: "myservice_host_access",
+    Subject:  v2.PrincipalSubject(userID, "redhat"),
+})
+```
+
+For list operations, use `StreamedListObjects` to get workspaces the user can access with that permission, then filter the service's database query by those workspace IDs:
+
+```go
+workspaceReporter := "rbac"
+client.StreamedListObjects(ctx, &v1beta2.StreamedListObjectsRequest{
+    ObjectType: &v1beta2.RepresentationType{
+        ResourceType: "workspace",
+        ReporterType: &workspaceReporter,
+    },
+    Relation: "myservice_host_access",
+    Subject:  v2.PrincipalSubject(userID, "redhat"),
+})
+```
+
+See [Protect an endpoint](/docs/building-with-kessel/how-to/protect-endpoint/) for the full `Check` example and [Protect a list endpoint](/docs/building-with-kessel/how-to/protect-list/) for stream handling and database filtering. In both cases, Kessel checks workspace permissions; the leaf-resource-to-workspace relationship stays in the service's local database.
+
+### What This Avoids and What It Requires
+
+The service does not need a historical inventory backfill or an ongoing relationship reporting pipeline for this authorization path, and local resource moves do not enter Kessel's consistency pipeline. Moving a resource between workspaces is a local database update. Workspace and binding changes still go through RBAC and retain their workspace consistency behavior.
+
+The service must keep its local `workspace_id` mapping correct and apply it consistently to reads and writes. Because Kessel does not receive the resource-to-workspace relationship, it cannot use the workspace hierarchy to authorize that resource or return its ID from a `StreamedListObjects` request. If the resource itself is not reported, Kessel cannot return it at all.
+
+### Growing Into Relationship Reporting
+
+Relationship reporting can be added later when a service needs to participate in a unified inventory view, support direct resource-level bindings, or use `StreamedListObjects` to return accessible resource IDs. It is additive: report resources with their workspace as the parent, while continuing to use the existing workspace-filtered query path. A resource without a direct binding continues to inherit workspace access. A service can report workspace relationships without adopting resource-level bindings, and vice versa.
+
+#### Product Use Cases That Call for Relationship Reporting
+
+In a service provider's product domain, consider relationship reporting when a planned capability needs Kessel to know which workspace contains each resource:
+
+- **Unified workspace inventory:** The product needs one page to list resources from multiple services in a workspace without querying each service separately. Reporting lets the platform discover the resources and their workspace membership centrally. *This capability is not currently on the Kessel roadmap; discuss it in [#forum-consoledot-kessel](https://redhat.enterprise.slack.com/archives/C064X43CMLK).*
+- **Different permissions for individual resources:** A user must be able to access one resource but not another resource in the same workspace. Report the resources that need direct bindings so RBAC can bind roles at that level. *Direct bindings on resources are not currently on the Kessel roadmap; discuss them in [#forum-consoledot-kessel](https://redhat.enterprise.slack.com/archives/C064X43CMLK).*
+- **A list of accessible resources across the service:** The product needs Kessel to return resource IDs the user can access. Report the resources and their workspace relationships, then use `StreamedListObjects` for the resource type.
+- **Cross-service workflows that act on a specific resource:** Another product needs to discover or authorize an SP's resources by workspace or resource ID without relying on an SP-specific query. Reporting makes those resources and their workspace placement visible to Kessel.
+
+These product requirements are signals to consider relationship reporting. A service that only filters its own results by workspace can keep using Pattern 0.
 
 ---
 
