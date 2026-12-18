@@ -5,23 +5,17 @@ import (
 	"fmt"
 	"log"
 
-	_ "github.com/joho/godotenv/autoload"
-
-	"google.golang.org/protobuf/types/known/structpb"
-
 	"github.com/project-kessel/kessel-sdk-go/kessel/inventory/v1beta2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-const KESSEL_ENDPOINT = "localhost:9081"
-
 func main() {
 	ctx := context.Background()
 
 	//#region setup
-	inventoryClient, conn, err := v1beta2.NewClientBuilder(KESSEL_ENDPOINT).
-		Insecure().
+	inventoryClient, conn, err := v1beta2.NewClientBuilder("localhost:9081").
+		Insecure(). // Local development only.
 		Build()
 	if err != nil {
 		log.Fatal("Failed to create gRPC client:", err)
@@ -33,45 +27,8 @@ func main() {
 	}()
 	//#endregion
 
-	//#region report
-	reportResourceRequest := &v1beta2.ReportResourceRequest{
-		Type:               "document",
-		ReporterType:       "drive",
-		ReporterInstanceId: "drive-1",
-		Representations: &v1beta2.ResourceRepresentations{
-			Metadata: &v1beta2.RepresentationMetadata{
-				LocalResourceId: "doc-123",
-				ApiHref:         "https://drive.example.com/document/123",
-				ConsoleHref:     addr("https://www.console.com/drive/documents"),
-				ReporterVersion: addr("2.7.16"),
-			},
-			Common: &structpb.Struct{
-				Fields: map[string]*structpb.Value{
-					"workspace_id": structpb.NewStringValue("workspace-1"),
-				},
-			},
-			Reporter: &structpb.Struct{
-				Fields: map[string]*structpb.Value{
-					"document_id":   structpb.NewStringValue("doc-123"),
-					"document_name": structpb.NewStringValue("My Important Document"),
-					"document_type": structpb.NewStringValue("document"),
-					"created_at":    structpb.NewStringValue("2025-08-31T10:30:00Z"),
-					"file_size":     structpb.NewNumberValue(2048576),
-					"owner_id":      structpb.NewStringValue("user-1"),
-				},
-			},
-		},
-	}
-
-	_, err = inventoryClient.ReportResource(ctx, reportResourceRequest)
-	if err != nil {
-		log.Fatalf("ReportResource failed: %v", err)
-	}
-	//#endregion
-
 	//#region check
-	// NOTE: You may need to wait for replication and caches to update.
-	checkRequest := &v1beta2.CheckRequest{
+	checkRequest := &v1beta2.CheckForUpdateRequest{
 		Object: &v1beta2.ResourceReference{
 			ResourceType: "document",
 			ResourceId:   "doc-123",
@@ -87,8 +44,7 @@ func main() {
 		},
 	}
 
-	fmt.Println("Making check request:")
-	response, err := inventoryClient.Check(ctx, checkRequest)
+	response, err := inventoryClient.CheckForUpdate(ctx, checkRequest)
 	if err != nil {
 		if st, ok := status.FromError(err); ok {
 			switch st.Code() {
@@ -103,8 +59,6 @@ func main() {
 			log.Fatal("Unknown error: ", err)
 		}
 	}
-	fmt.Printf("Check response: %+v\n", response)
+	fmt.Println(response.GetAllowed())
 	//#endregion
 }
-
-func addr[T any](t T) *T { return &t }

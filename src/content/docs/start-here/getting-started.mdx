@@ -1,85 +1,50 @@
 ---
 title: Quick Start
-description: Set up Kessel from scratch, define a resource type with permissions, report resources, and check access.
+description: Run Kessel locally, link a document to a workspace and check who can view it.
 ---
 
-import { Aside, Badge, Card, CardGrid, LinkButton, LinkCard, Steps, Tabs, TabItem, Code } from '@astrojs/starlight/components';
+import { Aside, CardGrid, LinkButton, LinkCard, Steps, Tabs, TabItem, Code } from '@astrojs/starlight/components';
 import CodeExamples from 'src/components/CodeExamples.astro';
 
 export const gettingStartedExamples = import.meta.glob('/src/examples/getting-started/example.*', { query: '?raw', eager: true, import: 'default' });
 
-import commonRepresentation from 'src/examples/document/common_representation.json?raw';
-import documentConfig from 'src/examples/document/config.yaml?raw';
-import driveConfig from 'src/examples/document/reporters/drive/config.yaml?raw';
-import driveHost from 'src/examples/document/reporters/drive/document.json?raw';
-import driveSchema from 'src/examples/drive.ksl?raw';
-import rbacSchema from 'src/examples/rbac.ksl?raw';
-import kesselSchema from 'src/examples/kessel.ksl?raw';
-import schemaZed from 'src/examples/schema.zed?raw';
+import documentSchema from 'src/examples/getting-started/document.star?raw';
 import createRoleScript from 'src/examples/scripts/create-role.sh?raw';
 import createRoleBindingScript from 'src/examples/scripts/create-role-binding.sh?raw';
+import linkDocument from 'src/examples/scripts/link-document.sh?raw';
+import unlinkDocument from 'src/examples/scripts/unlink-document.sh?raw';
 
 export const createFile = (path, content) => `cat > ${path} << 'EOF'\n${content.trim()}\nEOF`;
 
-**Time: ~30 minutes**
-
-This tutorial walks you through setting up Kessel from scratch. By the end, you will have:
-
-1. **Run Kessel** locally with Docker Compose
-2. **Defined a resource type** with permissions using Kessel's schema language
-3. **Reported a resource** to Kessel's inventory
-4. **Checked permissions** to verify access control is working
-
-The example uses a simple document management scenario, similar to Google Drive: users create documents, organize them into workspaces, and share access through roles.
-
-<Aside type="tip" title="Want to understand the concepts first?">
-If you'd prefer to learn about what Kessel is and how its pieces fit together before diving into code, start with [Understanding Kessel](../understanding-kessel/).
-</Aside>
-
-Along the way, you'll touch on these concepts (each links to a deeper explanation):
-
-- [**Resources and representations**](../../building-with-kessel/concepts/resources-representations) - the building blocks of Kessel's inventory
-- [**Schema**](../../building-with-kessel/concepts/schema) - how you describe resource types and their relationships
-- [**RBAC**](../../building-with-kessel/concepts/rbac) - roles, role bindings, and permission checks
-- [**Reporting resources**](../../building-with-kessel/how-to/report-resources) - telling Kessel about your resources
-- [**Protecting resource access**](../../building-with-kessel/how-to/protect-endpoint) - checking permissions before serving a request
-
-<Aside type="tip" title="Migrating from RBAC v1?">
-If you are migrating an existing Red Hat Insights application to Kessel, see [Migrate from RBAC v1 to RBAC v2](/docs/building-with-kessel/how-to/migrate-from-rbac-v1-to-v2/) for a step-by-step guide.
-</Aside>
-
-<Aside type="note" title="Some assembly required">Parts of this workflow are evolving. Schema configuration, RBAC management, and the local development setup are all being simplified.
-See the [roadmap](/docs/start-here/roadmap/) for details on what's changing.</Aside>
+In this tutorial, you'll give Sarah permission to view documents in a workspace. You'll link a document to that workspace, check Sarah's access, then remove the link and check again.
 
 ## Prerequisites
 
-Let's get some prerequisites out of the way. These are temporary solutions, so don't worry about them too much.
+You'll need Go, Git, Make, `curl`, `yq` and Docker or Podman with Compose. See [Run locally with Docker Compose](/docs/building-with-kessel/how-to/run-with-docker/#prerequisites) for installation details.
 
 <Steps>
-1. We need a schema compiler.
+1. **Install the KSL compiler.** You'll use it to generate the SpiceDB schema.
 
     <Tabs>
       <TabItem label="Install via go install (recommended)">
-        Install the KSL compiler directly from GitHub:
-
         ```bash
-        go install github.com/project-kessel/ksl-schema-language/cmd/ksl@latest
+        go install github.com/project-kessel/ksl-schema-language/cmd/ksl@v0.1.2
         ```
       </TabItem>
       <TabItem label="Build from source">
         Alternatively, you can clone the repository and build locally:
 
         ```bash
-        git clone https://github.com/project-kessel/ksl-schema-language.git
-        cd ksl-schema-language
-        make build
+        git clone --depth 1 --branch v0.1.2 https://github.com/project-kessel/ksl-schema-language.git
+        (cd ksl-schema-language && make build)
+        export PATH="$PWD/ksl-schema-language/bin:$PATH"
         ```
       </TabItem>
     </Tabs>
 
-    Ensure `ksl` is in your `$PATH`, or adjust the path in the scripts below.
+    If you used `go install`, make sure your Go binary directory is on your `PATH`.
 
-2. We need gRPCurl to perform some setup operations. gRPCurl is like curl, but for gRPC.
+2. **Install `grpcurl`.** Use it to write the tuples for this tutorial, whichever SDK you choose.
 
     <Tabs>
       <TabItem label="Go">
@@ -97,187 +62,161 @@ Let's get some prerequisites out of the way. These are temporary solutions, so d
       </TabItem>
     </Tabs>
 
-3. We need a clean working directory for some config files. If you don't have one already, create one and change to it now.
+3. **Create a working directory.**
 
     ```bash
     mkdir -p kessel-getting-started
     cd kessel-getting-started
     ```
-
-4. Some built-in schemas need to be configured manually for now. We'll talk more about schemas in the next section.
-
-    <Code code={createFile('kessel.ksl', kesselSchema)} lang="bash" />
-
-    <Code code={createFile('rbac.ksl', rbacSchema)} lang="bash" />
-
 </Steps>
 
-## Configure resources
+<span id="configure-resources"></span>
 
-Now for the interesting part. To protect and share your application's resources, you first need to configure a resource schema.
-
-The example below defines a simple "document" resource type, similar to the scenario described in [Understanding Kessel](../understanding-kessel/).
-Documents are organized into workspaces and have assignable permissions through Kessel's RBAC model.
-
+## Define the authorization schema
 
 <Steps>
-1. **Tell Kessel about the resource type.**
-   Just like a database needs table definitions before you can insert rows, Kessel needs to know about your resource types before you can report resources.
-   A resource type defines the attributes a resource can have and the relationships it participates in. Relationships are what power access control.
-
-   A single resource can have multiple **representations** from different **reporters** (services that contribute data about the resource).
-   For this tutorial, we'll define one resource type called "document" with one reporter called "drive".
-
-   The metadata for resources and reporters follows a directory structure.
+1. **Get the base schemas and build the Starlark interpreter.** Run these commands in `kessel-getting-started`. The RBAC schema defines principals, roles, role bindings and workspaces.
 
     ```bash
-    # Create a folder for the document resource type
-    mkdir -p document/
+    base=https://raw.githubusercontent.com/project-kessel/rbac-config/6f3beb597c24b1d5fd04b3959c1f17432ca6b202/configs/prod/schemas/src
+    curl -fsSLO "$base/kessel.ksl"
+    curl -fsSLO "$base/rbac.ksl"
+    git clone --depth 1 https://github.com/project-kessel/starlark-unified-schema.git
+    cd starlark-unified-schema
+    make build-interpreter
+    mkdir -p schema/document/reporters/drive
     ```
 
-    The document resource type has a single "drive" reporter.
+2. **Define the document type in Starlark.** Each `drive/document` belongs to one workspace. Anyone with `drive_document_view` on that workspace can `view` the document.
 
-    <Code code={createFile('document/config.yaml', documentConfig)} lang="bash" />
+    <Code code={createFile('schema/document/reporters/drive/document.star', documentSchema)} lang="bash" />
 
-    Documents have a **common representation** (shared JSON data that is the same regardless of which reporter submits it).
-    Here we configure the common representation schema, which includes a required `workspace_id` attribute.
-
-    A **workspace** is a built-in Kessel resource that groups other resources together, similar to a folder.
-    You can nest workspaces to create a resource hierarchy. In this tutorial, workspaces take the place of Drive folders.
-
-    The workspace relationship is part of the common representation because a document always belongs to exactly one workspace, no matter how many reporters contribute data about it.
-
-    <Code code={createFile('document/common_representation.json', commonRepresentation)} lang="bash" />
-
-    Reporters also have representations specific to their own state.
-    Here we configure the "drive" reporter and its document representation schema.
+3. **Compile the schema.** The interpreter generates `drive.json`. The KSL compiler combines it with the base schemas to produce `schema.zed` for SpiceDB.
 
     ```bash
-    # Create a folder for the drive reporter's representation of a document.
-    mkdir -p document/reporters/drive
+    KSL_OUTPUT_DIR=.. ./bin/interpreter document/reporters/drive/document.star
+    cd ..
+    ksl kessel.ksl rbac.ksl drive.json
     ```
-
-    <Code code={createFile('document/reporters/drive/config.yaml', driveConfig)} lang="bash" />
-
-    <Code code={createFile('document/reporters/drive/document.json', driveHost)} lang="bash" />
-
-    And finally we configure permissions. Permissions are defined in a KSL schema file.
-
-    <Aside type="note">
-    The schema language is actively evolving. Future versions will unify attributes and permissions into a single language with fewer files.
-    </Aside>
-
-    <Code code={createFile('drive.ksl', driveSchema)} lang="bash" />
-
-2. **Compile to [SpiceDB](https://authzed.com/docs/spicedb/getting-started/discovering-spicedb) schema**.
-
-    We installed the `ksl` schema compiler earlier. Use it now to compile the schemas:
-
-    ```bash
-    ksl kessel.ksl rbac.ksl drive.ksl
-    ```
-
-    This will generate a `schema.zed` file in the current directory.
-    <details>
-        <summary>Example generated <code>schema.zed</code> file</summary>
-
-        <Code code={schemaZed} lang="text" title="schema.zed" />
-    </details>
 </Steps>
 
 ## Install and run Kessel
 
-<Steps>
-1. **Clone the Kessel Inventory API repository and load your custom schema.**
+Use a fresh local stack for this tutorial. From `kessel-getting-started`, start Kessel with the schema you just compiled.
 
-    ```bash
-    git clone git@github.com:project-kessel/inventory-api.git
-    cd inventory-api
-    cp -r ../document data/schema/resources/
-    go run main.go preload-schema
-    ```
+```bash
+git clone https://github.com/project-kessel/inventory-api.git
+cd inventory-api
+SCHEMA_ZED_FILE=../schema.zed make kessel-up
+```
 
-2. **Start the full Kessel stack with your custom SpiceDB schema.**
+Check that the tuple service is available.
 
-    ```bash
-    SCHEMA_ZED_FILE=../schema.zed make kessel-up
-    ```
+```bash
+grpcurl -plaintext localhost:9081 list kessel.inventory.v1beta2.KesselTupleService
+```
 
-    This starts all services in a single command. The `SCHEMA_ZED_FILE` variable tells the startup script to use your compiled schema instead of downloading the default from GitHub.
+Look for `CreateTuples` and `DeleteTuples`. If the connection fails, [check the services](/docs/building-with-kessel/how-to/run-with-docker/#verify-the-setup).
 
-    <Aside type="tip">
-    If you modify your schema, run `make kessel-down`, recompile with `ksl`, and run the `make kessel-up` command above again.
-    </Aside>
-
-    For more details on the full stack, configuration options, and troubleshooting, see [Run locally with Docker Compose](/building-with-kessel/how-to/run-with-docker/).
-</Steps>
+<Aside type="note">
+  These examples use plaintext and write RBAC tuples directly for local development only. In a deployed environment, [manage access through RBAC](/docs/building-with-kessel/how-to/rbac/). Your service needs authorization to write its own tuples.
+</Aside>
 
 ## Set up access with RBAC
 
-Kessel is running. You've configured the built-in RBAC schemas and defined a document resource type with permissions. Now you need to grant a user access.
-
-For a user to get access, three things come together:
-
-1. **Permissions**, grouped into a **role**.
-2. **Resources**, which can be grouped into a **workspace**.
-3. **A subject** (for example, a user), which can belong to a **group**.
-
-A **role binding** ties these together: it grants a role to a subject on a specific resource or workspace. In the next steps, you'll create a role with some permissions, then bind that role to a user on a workspace. This gives the user access to that workspace and any documents inside it.
+Run the following commands in order. Each call returns a consistency token. With `upsert` enabled, you can repeat the same write.
 
 <Steps>
-1. **Create a role**
-
-    A role defines a set of permissions. Edit the `ROLE_NAME` and `PERMISSIONS` variables to customize, then run the script.
+1. **Create a viewer role.** The `drive-viewer` role grants `drive_document_view`. The next step determines who gets the role and where it applies.
 
     <Code code={createRoleScript} lang="bash" frame="terminal" />
 
-2. **Create a role binding**
-
-    A role binding grants a user access to a role for a specific resource (e.g., a workspace).
-    Edit the `ROLE_NAME`, `USER_ID`, and `RESOURCE_ID` variables, then run the script.
-    The binding ID is auto-generated from these inputs.
+2. **Assign the role to Sarah.** The three tuples link `binding-1` to the role, to `sarah` and to `workspace-1`.
 
     <Code code={createRoleBindingScript} lang="bash" frame="terminal" />
-
 </Steps>
+
+## Link a document to the workspace
+
+Create a tuple that links `doc-123` to `workspace-1`. The document now inherits its permissions from the workspace.
+
+<Code code={linkDocument} lang="bash" frame="terminal" />
+
+<span id="setting-up-your-environment"></span>
 
 ## Set up your environment
 
-Kessel is configured and access is granted at the workspace level. Now it's time to write some code.
+Return to `kessel-getting-started` and create a directory for the client.
 
-Start by setting up a client to interact with Kessel. SDKs are available for many popular languages, or you can use the gRPC API directly.
+```bash
+cd ..
+mkdir -p client
+cd client
+```
 
-<Steps>
-1. **Install dependencies.**
+## Check permissions
 
-    <Tabs syncKey="language">
-      <TabItem label="grpcurl">
-        If you followed along with [Prerequisites](#prerequisites), you're good to go.
-      </TabItem>
-      <TabItem label="Python">
-        ```bash
-        pip install kessel-sdk
-        ```
-      </TabItem>
-      <TabItem label="Go">
-        ```bash
-        go get github.com/project-kessel/kessel-sdk-go
-        ```
-      </TabItem>
-      <TabItem label="TypeScript">
-        ```bash
-        npm install @project-kessel/kessel-sdk
-        ```
-      </TabItem>
-      <TabItem label="Ruby">
-        ```bash
-        gem install kessel-sdk
-        ```
-      </TabItem>
-      <TabItem label="Java">
-        <Tabs>
-          <TabItem label="Maven">
-            ```xml
+Choose a client below. The example calls `CheckForUpdate` to include the tuple you just wrote. For `grpcurl`, paste the command into your terminal. For an SDK, copy the example into a file and follow the instructions below it.
+
+<CodeExamples files={gettingStartedExamples} />
+
+### Run the check
+
+<Tabs syncKey="language">
+  <TabItem label="grpcurl">
+    The command above prints a JSON response. Look for the `allowed` field.
+  </TabItem>
+  <TabItem label="Python">
+    Use Python 3.11 or later. Save the example as `example.py`.
+
+    ```bash
+    python3 -m venv .venv
+    source .venv/bin/activate
+    python -m pip install kessel-sdk==2.11.1
+    python example.py
+    ```
+  </TabItem>
+  <TabItem label="Go">
+    Save the example as `example.go`. Run `go mod init` once in the new directory.
+
+    ```bash
+    go mod init example.com/quickstart
+    go get github.com/project-kessel/kessel-sdk-go/kessel/inventory/v1beta2@v1.13.2
+    go run example.go
+    ```
+  </TabItem>
+  <TabItem label="TypeScript">
+    Use Node.js 20 or later. Save the example as `example.ts`.
+
+    ```bash
+    npm init -y
+    npm pkg set type=module
+    npm install @project-kessel/kessel-sdk@3.10.1 tsx
+    npx tsx example.ts
+    ```
+  </TabItem>
+  <TabItem label="Ruby">
+    Use Ruby 3.3 or later. Save the example as `example.rb`.
+
+    ```bash
+    gem install kessel-sdk -v 1.13.1
+    ruby example.rb
+    ```
+  </TabItem>
+  <TabItem label="Java">
+    Save the example as `Example.java`. Use a JDK with support for running Java source files.
+
+    <Tabs>
+      <TabItem label="Maven">
+        Save this file as `pom.xml` alongside `Example.java`.
+
+        ```xml
+        <project>
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>example</groupId>
+          <artifactId>quickstart</artifactId>
+          <version>1</version>
+          <dependencies>
             <dependency>
               <groupId>org.project-kessel</groupId>
               <artifactId>kessel-sdk</artifactId>
@@ -294,89 +233,57 @@ Start by setting up a client to interact with Kessel. SDKs are available for man
               <artifactId>oauth2-oidc-sdk</artifactId>
               <version>11.30.1</version>
             </dependency>
-            ```
-          </TabItem>
-          <TabItem label="Gradle">
-            ```groovy
-            dependencies {
-              implementation 'org.project-kessel:kessel-sdk:1.6.0'
-              runtimeOnly 'io.grpc:grpc-netty-shaded:1.77.0'
-              implementation 'com.nimbusds:oauth2-oidc-sdk:11.30.1'
-            }
-            ```
-          </TabItem>
-        </Tabs>
+          </dependencies>
+        </project>
+        ```
+
+        ```bash
+        mvn dependency:build-classpath -Dmdep.outputFile=classpath.txt
+        java -cp "$(cat classpath.txt)" Example.java
+        ```
+      </TabItem>
+      <TabItem label="Gradle">
+        In an existing Gradle project, add these dependencies to `build.gradle` and run the `Example` class.
+
+        ```groovy
+        dependencies {
+          implementation 'org.project-kessel:kessel-sdk:1.7.0'
+          runtimeOnly 'io.grpc:grpc-netty-shaded:1.77.0'
+          implementation 'com.nimbusds:oauth2-oidc-sdk:11.30.1'
+        }
+        ```
       </TabItem>
     </Tabs>
+  </TabItem>
+</Tabs>
 
-    <Aside type="tip" title="SDK Installation Notes">
-    Kessel SDKs depend on gRPC. **Installation times are not affected:**
-    - **Go, Java, and Node.js**: Pure language implementations with no native code
-    - **Python and Ruby**: Pre-built binaries available for all major platforms (Linux, macOS, Windows)
+The result should be `ALLOWED_TRUE`. Sarah can view `doc-123` through her role on `workspace-1`.
 
-    Compilation from source only occurs with Python/Ruby on unusual platforms or very new language versions.
-    For CI/CD optimization strategies, see [Setting up SDKs for CI](/docs/building-with-kessel/how-to/setup-sdk-for-ci/).
-    </Aside>
+## Verify that access is revoked
 
-2. **Configure a client.**
-    <CodeExamples files={gettingStartedExamples} regions="setup" />
-</Steps>
+Remove the document's workspace tuple. The filter matches the resource, relation and subject. Keep the empty subject relation to match only the workspace itself.
 
-## Report a resource
+<Code code={unlinkDocument} lang="bash" frame="terminal" />
 
-Before you can check access on a resource, Kessel needs to know about it. You tell Kessel about resources by **reporting** them.
+Rerun just the [check command](#run-the-check) for your client. This time you should see `ALLOWED_FALSE`. Sarah still has the role on the workspace, but the document no longer inherits access through it.
 
-In this example, a document is reported along with its relationship to a workspace. Because the document belongs to a workspace, it inherits the access you granted at the workspace level.
+To restore access, [link the document](#link-a-document-to-the-workspace) again.
 
-<CodeExamples files={gettingStartedExamples} regions="report" />
+## Stop Kessel
 
-## Check permissions
+When you finish, stop the tutorial stack from the `client` directory. This removes the stack’s local volumes.
 
-Once Kessel knows about a resource and its relationships, you can check whether a user has a specific permission on it.
-
-<Aside type="caution" title="Consistency: what to expect">
-By default, there is a brief window (typically 100-500ms) between reporting a resource and that change being visible to permission checks. If your check returns `ALLOWED_FALSE` right after a report, wait a moment and try again.
-
-Kessel's consistency model is tunable. You can use `CheckForUpdate` for fully consistent checks, or IMMEDIATE write visibility to eliminate the replication window entirely. See the [Consistency model](/docs/building-with-kessel/concepts/consistency/) for details.
-</Aside>
-
-<CodeExamples files={gettingStartedExamples} regions="check" />
-
-## Complete example
-
-<CodeExamples files={gettingStartedExamples} />
-
-## What you learned
-
-In this tutorial, you:
-
-- **Defined a resource type** using KSL schema files and JSON Schema for resource attributes
-- **Compiled the schema** to SpiceDB format using the `ksl` compiler
-- **Ran the full Kessel stack** locally with Docker Compose
-- **Set up RBAC** by creating a role with permissions and binding it to a user on a workspace
-- **Reported a resource** to Kessel's inventory, including its relationship to a workspace
-- **Checked permissions** to verify that access control works through the relationship graph
-
-These are the same building blocks you'll use when integrating Kessel into a real application. The [how-to guides](/docs/building-with-kessel/how-to/report-resources/) go deeper into each step.
-
-## Try it yourself
-
-Experiment with the schema and relationships. Can you:
-
-- Create a new role with different permissions?
-- Assign that role to another user?
-- Add a new permission to the document resource type?
+```bash
+cd ../inventory-api
+make kessel-down
+```
 
 ## Next steps
 
-### Learn the concepts
-
-If you haven't already, read [Understanding Kessel](../understanding-kessel/) to learn how Kessel Inventory and Kessel RBAC work together and why the system is designed this way.
-
-### Go deeper with guides
+Read [Understanding Kessel](../understanding-kessel/) or try one of these guides.
 
 <CardGrid>
-  <LinkCard title="Report resources" href="/docs/building-with-kessel/how-to/report-resources/" description="Learn how to report different resource types and representations." />
+  <LinkCard title="Relationships and permissions" href="/docs/building-with-kessel/concepts/relationships-permissions/" description="See how Kessel evaluates access through relationships." />
   <LinkCard title="Protect an endpoint" href="/docs/building-with-kessel/how-to/protect-endpoint/" description="Add permission checks to your API endpoints." />
   <LinkCard title="Manage access with RBAC" href="/docs/building-with-kessel/how-to/rbac/" description="Create roles, groups, and role bindings." />
   <LinkCard title="Design permissions" href="/docs/building-with-kessel/how-to/design-permissions/" description="Plan your permission schema for real-world use cases." />
