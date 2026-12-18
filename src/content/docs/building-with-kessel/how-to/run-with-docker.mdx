@@ -8,14 +8,10 @@ sidebar:
 import { Aside, Steps, Tabs, TabItem, LinkCard } from '@astrojs/starlight/components';
 
 This guide walks you through running the complete Kessel stack on your local machine with a single command.
-The setup includes Kessel Inventory API, Kessel Relations API, SpiceDB, RBAC, Kafka, Kafka Connect, and Kessel Inventory Consumer — everything you need for development and integration testing.
-
-<Aside type="note" title="Relations API merge">
-Relations API is planned to merge into Inventory API. When that happens, the separate Relations API container, its compose profile, and image override will no longer be needed — `make kessel-up` will be updated accordingly.
-</Aside>
+The setup includes Kessel Inventory API, SpiceDB, RBAC, Kafka, Kafka Connect, and Kessel Inventory Consumer — everything you need for development and integration testing.
 
 <Aside type="tip" title="Looking for a tutorial?">
-If you want a guided walkthrough of building an application with Kessel (custom schema, resource reporting, permission checks),
+If you want a guided walkthrough of building an application with Kessel (custom schema and permission checks),
 see the [Getting Started with RBAC](/start-here/getting-started/) tutorial. This guide focuses on running the full stack with default configuration.
 </Aside>
 
@@ -52,7 +48,7 @@ see the [Getting Started with RBAC](/start-here/getting-started/) tutorial. This
 </Steps>
 
 <Aside type="note">
-Go, `ksl`, `grpcurl`, `kcat`, and `jq` are **not** required to start the stack. They are only needed if you want to
+Go, `ksl`, `grpcurl`, `kcat`, `zed` and `jq` are **not** required to start the stack. They are only needed if you want to
 run the [integration test](#run-the-integration-test) or interact directly with gRPC endpoints.
 </Aside>
 
@@ -80,14 +76,14 @@ run the [integration test](#run-the-integration-test) or interact directly with 
 </Steps>
 
 <Aside type="note">
-Each run ensures the latest images are pulled down to avoid issues with stale versions of each service. The Kafka infrastructure typically takes about 60 seconds to become fully ready.
+By default, the script pulls the latest images. Allow time for Kafka and the other services to become ready.
 </Aside>
 
 To check that all containers are running and healthy (Docker users: substitute `docker` for `podman`):
 
 ```bash
 podman compose -f development/full-kessel/docker-compose.yaml \
-  --profile relations --profile consumer --profile rbac \
+  --profile consumer --profile rbac \
   ps --format "table {{.Name}}\t{{.Status}}"
 ```
 
@@ -97,8 +93,6 @@ podman compose -f development/full-kessel/docker-compose.yaml \
 |-------|----------------------|----------|
 | 8081  | Inventory API        | HTTP     |
 | 9081  | Inventory API        | gRPC     |
-| 8000  | Relations API*       | HTTP     |
-| 9000  | Relations API*       | gRPC     |
 | 50051 | SpiceDB              | gRPC     |
 | 9080  | RBAC Server          | HTTP     |
 | 8083  | Kafka Connect        | HTTP     |
@@ -107,8 +101,6 @@ podman compose -f development/full-kessel/docker-compose.yaml \
 | 5433  | Inventory Database   | Postgres |
 | 15432 | RBAC Database        | Postgres |
 | 6379  | Redis                | —        |
-
-*Relations API will be absorbed into Inventory API in a future release. The Relations API service and its ports will be removed from the compose setup at that time. SpiceDB and its database will remain — Inventory API will use them directly.
 
 ## Verify the setup
 
@@ -138,13 +130,13 @@ Quick smoke tests to confirm the stack is working:
 
 For a comprehensive end-to-end validation, run the integration test suite. This exercises
 the full service flow: tenant bootstrapping via RBAC V2, simulated host events via Kafka,
-Inventory Consumer processing, Relations API tuple verification, and resource deletion.
+Inventory Consumer processing, tuple verification, and resource deletion.
 
 ```bash
 make kessel-compose-integration-test
 ```
 
-This requires additional tools: `kcat`, `grpcurl`, `jq`, and `curl`.
+Run this test with the default schema. It requires `kcat`, `grpcurl`, `jq`, `curl` and `zed`.
 
 ## Configuration
 
@@ -157,9 +149,9 @@ SCHEMA_ZED_FILE=/path/to/your/schema.zed make kessel-up
 ```
 
 <LinkCard
-  title="Getting Started: Configure Resources"
-  description="Learn how to define resource types and compile a KSL schema into SpiceDB format."
-  href="/start-here/getting-started/#configure-resources"
+  title="Define an object type and its relations"
+  description="Declare the workspace relation for a document."
+  href="/docs/building-with-kessel/how-to/add-resource-type/"
 />
 
 You can also change the download URL by editing `SCHEMA_ZED_URL` in `development/full-kessel/.env`.
@@ -170,14 +162,9 @@ Edit `development/full-kessel/.env` to use locally built or alternative images:
 
 ```env
 INVENTORY_API_IMAGE=localhost/kessel-inventory:dev
-RELATIONS_API_IMAGE=localhost/relations-api:dev
 INVENTORY_CONSUMER_IMAGE=localhost/inventory-consumer:dev
 RBAC_IMAGE=localhost/rbac:dev
 ```
-
-<Aside type="note">
-`RELATIONS_API_IMAGE` will be removed once Relations API merges into Inventory API.
-</Aside>
 
 <Aside type="caution">
 The `.env` file contains default development credentials (`POSTGRES_PASSWORD`, `SPICEDB_GRPC_PRESHARED_KEY`).
@@ -203,7 +190,7 @@ It is pre-loaded with a local Prometheus datasource and the current Kessel dashb
 
 ### Register a custom Debezium connector
 
-If your service uses the [outbox pattern with Debezium CDC](/building-with-kessel/how-to/report-resources/#the-outbox-pattern) to report resources, you can register your own connector against the Kafka Connect pod that is already running in the full-kessel stack.
+For legacy integrations that use the [outbox pattern with Debezium CDC](/docs/building-with-kessel/how-to/report-resources/#the-outbox-pattern), you can register your own connector against the Kafka Connect pod that is already running in the full-kessel stack.
 
 <Steps>
 1. **Create an outbox table** in your service's database. The table schema must match the [Debezium Outbox Event Router](https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html) format:
@@ -280,12 +267,6 @@ in `development/full-kessel/docker-compose.yaml` — see the existing `debezium-
 `rbac-outbox-connector` registrations for the pattern.
 </Aside>
 
-<LinkCard
-  title="Report Resources: The Outbox Pattern"
-  description="Understand the outbox table schema, CDC pipeline, and consumer strategies for reliable data replication."
-  href="/building-with-kessel/how-to/report-resources/#the-outbox-pattern"
-/>
-
 ## Tear down
 
 ```bash
@@ -355,7 +336,7 @@ If the network is missing, `make kessel-down` followed by `make kessel-up` recre
 />
 
 <LinkCard
-  title="Report Resources"
-  description="How to report resources to Kessel using the API or SDKs."
-  href="/building-with-kessel/how-to/report-resources/"
+  title="Manage relationships"
+  description="Create and delete tuples using the local gRPC endpoint."
+  href="/docs/building-with-kessel/how-to/manage-relationships/"
 />

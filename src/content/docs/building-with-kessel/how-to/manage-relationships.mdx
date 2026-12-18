@@ -1,0 +1,89 @@
+---
+title: Manage relationships
+description: Create and delete tuples that link documents to workspaces.
+sidebar:
+  order: 15
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+This guide links a document to a workspace. Kessel uses that tuple to evaluate permissions inherited from the workspace.
+
+## Before you start
+
+- [Define the document type and its workspace relation](../add-resource-type/) and load the schema in your test environment.
+- Confirm that your deployment supports [KesselTupleService](https://buf.build/project-kessel/inventory-api/docs/main:kessel.inventory.v1beta2#kessel.inventory.v1beta2.KesselTupleService) and your service is authorized to write tuples. Only modify tuples your service owns.
+
+The examples use `grpcurl` against a local development server with reflection enabled. Use plaintext only for local development.
+
+## Create a tuple
+
+Link document `doc-123` to workspace `workspace-1`. The document is the resource, `workspace` is the relation, and the workspace is the subject.
+
+```bash
+grpcurl -plaintext -d '{
+  "upsert": true,
+  "tuples": [{
+    "resource": {"type": {"namespace": "drive", "name": "document"}, "id": "doc-123"},
+    "relation": "workspace",
+    "subject": {
+      "subject": {"type": {"namespace": "rbac", "name": "workspace"}, "id": "workspace-1"}
+    }
+  }]
+}' localhost:9081 kessel.inventory.v1beta2.KesselTupleService.CreateTuples
+```
+
+With `upsert` set to `true`, you can retry the same write. The default is `false`, so creating a duplicate tuple can fail.
+
+## Verify access
+
+If `view` is inherited from the workspace, check access for a user with that permission. Replace `sarah` with the principal ID from your [role binding](../rbac/#create-role-bindings). Use `CheckForUpdate` to see the effect of the write immediately.
+
+```bash
+grpcurl -plaintext -d '{
+  "object": {
+    "resourceType": "document", "resourceId": "doc-123", "reporter": {"type": "drive"}
+  },
+  "relation": "view",
+  "subject": {
+    "resource": {
+      "resourceType": "principal", "resourceId": "sarah", "reporter": {"type": "rbac"}
+    }
+  }
+}' localhost:9081 kessel.inventory.v1beta2.KesselInventoryService.CheckForUpdate
+```
+
+The response should contain `"allowed": "ALLOWED_TRUE"`.
+
+## Delete a tuple
+
+To unlink the document, match the resource, relation and subject from the original tuple.
+
+<Aside type="caution">
+  `DeleteTuples` deletes every tuple that matches the filter. For a direct subject, set `subjectFilter.relation` to the empty string. Omitting it also matches subject sets. For a subject set, specify its relation.
+</Aside>
+
+```bash
+grpcurl -plaintext -d '{
+  "filter": {
+    "resourceNamespace": "drive",
+    "resourceType": "document",
+    "resourceId": "doc-123",
+    "relation": "workspace",
+    "subjectFilter": {
+      "subjectNamespace": "rbac",
+      "subjectType": "workspace",
+      "subjectId": "workspace-1",
+      "relation": ""
+    }
+  }
+}' localhost:9081 kessel.inventory.v1beta2.KesselTupleService.DeleteTuples
+```
+
+Repeat the check. If the user’s only access came through this workspace, the response should contain `"allowed": "ALLOWED_FALSE"`.
+
+## Move a document
+
+Compare the old and new assignments. Delete the tuple for the old workspace, then create one for the new workspace. An upsert with a different workspace ID leaves the old tuple in place.
+
+The two calls are separate. If the second fails, retry it. Until it succeeds, the document inherits no permissions through this relation.

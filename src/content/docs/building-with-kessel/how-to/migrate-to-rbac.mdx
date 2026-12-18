@@ -82,20 +82,10 @@ Users can delete the standard workspaces they create. The built-in Root, Default
 - Role bindings scoped to the deleted workspace are removed.
 - RBAC does not reassign, delete, or notify you about the resources your application assigned to the workspace, so those resources are left pointing at a workspace that no longer exists.
 
-**Where this is heading:**
-
-Workspace deletion is moving to an **asset-aware** model in which Kessel Inventory is the source of truth for what still depends on a workspace. This is still being implemented — the current RBAC code does not yet block deletion on asset dependencies. Under that model:
-
-- RBAC delegates the deletion to Inventory, which checks whether any non-RBAC resources still reference the workspace.
-- If resources still reference it, **deletion is rejected** and the user is told to move or delete those resources first. Assets are not silently relocated.
-- If nothing references it, Inventory removes the workspace's relations and RBAC deletes its record and publishes the workspace deletion event.
-- Reporting a resource into a workspace that has already been deleted **fails** rather than silently succeeding, so an asset cannot attach itself to a workspace on its way out.
-
 **What your application should do:**
 
-- **Report your resources to Inventory with their workspace assignment** — This is what makes your resources visible as dependencies. A resource Inventory does not know about cannot protect its workspace from deletion.
-- **Handle rejected resource reports** — If you report a resource into a workspace that is being or has been deleted, the write is rejected. Treat this as an expected condition: retry against a valid workspace or reconcile the resource, rather than dropping the write or failing the user's request outright.
-- **Detect resources pointing at workspaces that no longer exist** — Today this happens whenever a user deletes a workspace holding your resources. Even once deletion is asset-aware, a narrow race remains between a resource being reported and its workspace being deleted. Reconcile periodically — consume the workspace deletion event, or re-resolve stored `workspace_id` values against the workspaces that exist — and surface the affected resources so a user can move them.
+- **Detect missing workspaces** — Check stored `workspace_id` values against existing workspaces and flag affected resources so users can move them. A successful tuple write does not confirm that a workspace exists.
+- **Update the assignment** — If you own the workspace tuple, [remove the old tuple and create the new one](../manage-relationships/#move-a-document). If you keep the assignment only in your application, update the local mapping.
 - **Expect denials, not errors, on authorization checks** — If a workspace does go away while your resources still point at it, a `Check` against that workspace ID returns *denied*, not an error. Resources become quietly inaccessible, so do not rely on an error to detect the condition.
 - **Keep workspace assignment mutable** — Make sure a resource's workspace can be changed after the fact, so users can move resources out of a workspace they are trying to delete.
 
@@ -121,7 +111,7 @@ if result == ALLOWED:
     allow()
 ```
 
-**Option B — Check against the resource directly.** Use this when your resources *are* represented natively in Kessel. Each resource must first be reported to Inventory via `ReportResource` with its `workspace_id`, after which you check against the resource itself rather than its workspace:
+**Option B — Check against the resource directly.** Use this when your resources *are* represented natively in Kessel. A tuple links the resource to its workspace. Check the permission defined on the resource type:
 
 ```
 result = kessel_client.check(
@@ -136,7 +126,7 @@ if result == ALLOWED:
 Kessel resolves the resource's workspace assignment internally and walks the hierarchy. This is what enables per-resource access control and future role bindings scoped below the workspace level. See [Native resource-level access](/docs/building-with-kessel/how-to/rbac/#native-resource-level-access) for the schema this pattern requires and a full `Check` example.
 
 <Aside type="note">
-  Native representation requires reporting each resource to Kessel Inventory and keeping it in sync as resources are created, updated, and deleted. If you are not reporting resources individually, use Option A. See [Add a resource type](/docs/building-with-kessel/how-to/add-resource-type/) for how to model your resources in Kessel.
+  See [Define an object type and its relations](../add-resource-type/) for the schema. If another service maintains the workspace tuple, you only need to check access.
 </Aside>
 
 For listing resources, the approach also differs: with Option A, use `StreamedListObjects` to get accessible workspace IDs and filter your database query by them. With Option B, you can additionally use `StreamedListObjects` to list the accessible resource IDs directly. See [Protect a List Endpoint](/docs/building-with-kessel/how-to/protect-list/) for detailed examples of both.

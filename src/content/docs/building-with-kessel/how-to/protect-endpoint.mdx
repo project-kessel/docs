@@ -56,7 +56,11 @@ To understand how permissions are evaluated through the relationship graph, see 
 
 ## Initialize the SDK client
 
-The SDK handles authentication and TLS for you.
+For the [local Compose stack](../run-with-docker/), set the gRPC endpoint before running the examples. Use an insecure connection only for local development.
+
+```bash
+export KESSEL_ENDPOINT=localhost:9081
+```
 
 <Tabs syncKey="language">
 <TabItem label="Go">
@@ -73,7 +77,6 @@ Create the client:
 package main
 
 import (
-	"context"
 	"log"
 	"os"
 
@@ -81,9 +84,6 @@ import (
 )
 
 func main() {
-	ctx := context.Background()
-	
-	// Create client using environment configuration
 	inventoryClient, conn, err := v1beta2.NewClientBuilder(os.Getenv("KESSEL_ENDPOINT")).
 		Insecure(). // For local dev - use authenticated connection in production
 		Build()
@@ -91,8 +91,7 @@ func main() {
 		log.Fatal("Failed to create client:", err)
 	}
 	defer conn.Close()
-	
-	// Use inventoryClient for permission checks
+	log.Printf("Created %T", inventoryClient)
 }
 ```
 
@@ -102,7 +101,7 @@ func main() {
 Install the SDK:
 
 ```bash
-pip install kessel-sdk-py
+pip install "kessel-sdk[auth]"
 ```
 
 Create the client:
@@ -111,7 +110,7 @@ Create the client:
 from kessel.inventory.v1beta2 import ClientBuilder
 import os
 
-KESSEL_ENDPOINT = os.getenv("KESSEL_ENDPOINT", "localhost:9000")
+KESSEL_ENDPOINT = os.getenv("KESSEL_ENDPOINT", "localhost:9081")
 
 # Create client using environment configuration
 stub, channel = ClientBuilder(KESSEL_ENDPOINT).insecure().build()
@@ -162,7 +161,7 @@ include Kessel::GRPC
 
 # Create client using environment configuration
 client = KesselInventoryService::ClientBuilder
-  .new(ENV.fetch('KESSEL_ENDPOINT', 'localhost:9000'))
+  .new(ENV.fetch('KESSEL_ENDPOINT', 'localhost:9081'))
   .insecure # For local dev - use authenticated connection in production
   .build
 
@@ -172,15 +171,7 @@ client = KesselInventoryService::ClientBuilder
 </TabItem>
 <TabItem label="Java">
 
-Add the SDK dependency to your `pom.xml`:
-
-```xml
-<dependency>
-  <groupId>org.project-kessel</groupId>
-  <artifactId>kessel-sdk-java</artifactId>
-  <version>LATEST</version>
-</dependency>
-```
+Add the [Quick Start dependencies](/docs/start-here/getting-started/#set-up-your-environment) to your `pom.xml`.
 
 Create the client:
 
@@ -193,7 +184,7 @@ import static org.project_kessel.api.inventory.v1beta2.KesselInventoryServiceGrp
 public class KesselClient {
     public static void main(String[] args) {
         String kesselEndpoint = System.getenv()
-            .getOrDefault("KESSEL_ENDPOINT", "localhost:9000");
+            .getOrDefault("KESSEL_ENDPOINT", "localhost:9081");
         
         // Create client using environment configuration
         Pair<KesselInventoryServiceBlockingStub, ManagedChannel> clientAndChannel =
@@ -526,7 +517,7 @@ func checkPermissionSafe(ctx context.Context, client v1beta2.KesselInventoryServ
 <TabItem label="Python">
 
 ```python
-from connectrpc.errors import ConnectError
+import grpc
 from kessel.inventory.v1beta2 import allowed_pb2
 
 def check_permission_safe(stub, check_request):
@@ -534,9 +525,9 @@ def check_permission_safe(stub, check_request):
     try:
         response = stub.Check(check_request)
         return response.allowed == allowed_pb2.ALLOWED_TRUE
-    except ConnectError as e:
+    except grpc.RpcError as e:
         # Log the error for monitoring
-        print(f"Permission check failed: {e.message}")
+        print(f"Permission check failed: {e.code()}")
         
         # Fail closed: deny access when check fails
         return False
@@ -612,9 +603,9 @@ All examples deny access when checks fail. This is the secure default. Log error
 />
 
 <LinkCard
-  title="Report resources"
-  description="Create the resource instances you're protecting using the inventory API."
-  href="/docs/building-with-kessel/how-to/report-resources/"
+  title="Manage relationships"
+  description="Link a document to a workspace and verify access."
+  href="/docs/building-with-kessel/how-to/manage-relationships/"
 />
 
 <LinkCard

@@ -13,7 +13,7 @@ For the model the schema language expresses, see the [Schema reference](/docs/bu
 
 ## Before you start
 
-- Know your **reporter name** — the short name of the service that reports the resources. This will be used in your schema and in requests to the Kessel API.
+- Know your **reporter name** — the namespace your service uses in the schema. This will be used in your schema and in requests to the Kessel API.
 - Have local clones of [starlark-unified-schema](https://github.com/project-kessel/starlark-unified-schema) and [rbac-config](https://github.com/project-kessel/rbac-config). A permission needs work in both.
 
 The examples use a document service whose reporter name is `drive`.
@@ -83,7 +83,7 @@ If this is a new combination of user-facing names, create or update `configs/sta
 
 ## Declare the permission in schema
 
-Register the permission by calling an [extension](/docs/building-with-kessel/reference/schema/#extensions) function in [starlark-unified-schema](https://github.com/project-kessel/starlark-unified-schema). Put the call in your resource type's file, `schema/<type>/reporters/<reporter>/<type>.star`, or — if your service has no reported resource type — in a per-app file at the top of `schema/`, such as `schema/drive.star`.
+Register the permission by calling an [extension](/docs/building-with-kessel/reference/schema/#extensions) function in [starlark-unified-schema](https://github.com/project-kessel/starlark-unified-schema). Put the call in your resource type's file, `schema/<type>/reporters/<reporter>/<type>.star`, or — if your service checks only workspace permissions — in a per-app file at the top of `schema/`, such as `schema/drive.star`.
 
 Pick the extension that fits:
 
@@ -149,7 +149,7 @@ add_contingent_permission("annotations_annotation_view_assigned", "drive_documen
 
 `annotations_annotation_view` is now only available on workspaces where the subject holds both `annotations_annotation_view_assigned` and `drive_document_view`.
 
-If your resources are reported to Kessel Inventory, you can go one step further and define permission fields on the resource itself that can be checked through the Kessel API.
+If you check access to individual objects, define the permission on the object type.
 
 ## Attach the permission to a workspaced resource
 
@@ -159,14 +159,14 @@ The extensions discussed above return an [accessor](/docs/building-with-kessel/r
 
 1. **Capture the accessor** in a variable. Name the variable after the permission so the expressions below read clearly.
 
-2. **Ensure the resource type is related to a workspace** — conventionally by a `one(workspace)` field, reported alongside the resource's data.
+2. **Declare a workspace relation** with a `one(workspace)` field. [Create a tuple](../manage-relationships/) for each document your service assigns to a workspace.
 
 3. **Define a permission per logical operation against the resource** -  these are often but not necessarily 1:1 with service-facing permissions. Multiple resource permissions may reference the same service-facing permission.
 
 </Steps>
 
 ```python
-load("kessel.star", "resource", "field", "uuid", "text", "one")
+load("kessel.star", "resource", "text", "one")
 load("extensions/rbac.star", "add_v1_based_permission")
 load("workspace/reporters/rbac/workspace.star", "workspace")
 
@@ -176,7 +176,7 @@ drive_document_view = add_v1_based_permission("drive", "documents", "read", "dri
 drive_document_update = add_v1_based_permission("drive", "documents", "write", "drive_document_update")
 drive_document_delete = add_v1_based_permission("drive", "documents", "write", "drive_document_delete")
 
-document = resource(id_type=uuid(), final=True, fields={
+document = resource(id_type=text(), final=True, fields={
     "workspace": one(workspace),
 }, permissions={
     "view": lambda d: drive_document_view(d.workspace),
@@ -247,8 +247,8 @@ For details on checking permissions through the Kessel API see:
 />
 
 <LinkCard
-  title="Add a new resource type"
-  description="Report the resources your permissions apply to."
+  title="Define an object type and its relations"
+  description="Declare the workspace relation for a document."
   href="/docs/building-with-kessel/how-to/add-resource-type/"
 />
 
