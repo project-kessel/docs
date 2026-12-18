@@ -2,11 +2,15 @@
 title: Report resources
 description: "Strategies for reporting resources to Kessel, including direct API calls, CDC, and the outbox pattern."
 sidebar:
-  order: 30
+  hidden: true
 ---
 
 import { Aside } from "@astrojs/starlight/components";
 import { LinkCard } from "@astrojs/starlight/components";
+
+<Aside type="note" title="Legacy resource reporting">
+  This guide covers existing integrations that report resources. For direct tuple writes, see [Manage relationships](../manage-relationships/).
+</Aside>
 
 This guide provides service providers with strategies for reliably replicating data into Kessel. Successful integration requires navigating the complexities of distributed systems by selecting appropriate strategies that solve for consistency, resiliency, and durability. Depending on what guarantees your system needs, you can expect to face some challenges such as the [dual-write problem](https://www.confluent.io/blog/dual-write-problem/), [write skew](https://www.cockroachlabs.com/blog/what-write-skew-looks-like/), and more. This guide will help you understand how to address these challenges and implement a replication strategy that aligns with your application's requirements.
 

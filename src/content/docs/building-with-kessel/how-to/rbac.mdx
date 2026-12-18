@@ -325,7 +325,7 @@ The right authorization pattern depends on the scope of the resource and whether
 
 | Pattern | Check against | Use when |
 |---------|---------------|----------|
-| [Native resource-level](#native-resource-level-access) | The resource itself | The resource is reported to Kessel Inventory and assigned to a workspace |
+| [Native resource-level](#native-resource-level-access) | The resource itself | A tuple links the resource to its workspace |
 | [Workspace-scoped roles](#workspace-scoped-roles-per-team-access) | A specific workspace | Resources are organized into workspaces but not individually represented in Kessel |
 | [Org-wide settings](#org-wide-settings-root-workspace) | The Root workspace | The resource is an org-wide setting that could later be workspace-scoped |
 | [Asset-level access](#asset-level-access-default-workspace) | The Default workspace | Resources are not workspace-aware yet but could be |
@@ -333,7 +333,7 @@ The right authorization pattern depends on the scope of the resource and whether
 
 ### Native resource-level access
 
-**When:** Your resource is represented natively in Kessel — it has its own type in the schema, and each instance is reported to Kessel Inventory with a `workspace_id`. This is [Pattern 1](/docs/building-with-kessel/reference/migration-pattern-reference/#pattern-1-native-workspace-aware-low-cardinality), the most flexible option, and it applies when queries return fewer than ~10,000 results or most results are accessible to the requesting user.
+**When:** Your resource is represented natively in Kessel — it has its own type in the schema, and a tuple links each instance to its workspace. This is [Pattern 1](/docs/building-with-kessel/reference/migration-pattern-reference/#pattern-1-native-workspace-aware-low-cardinality), the most flexible option, and it applies when queries return fewer than ~10,000 results or most results are accessible to the requesting user.
 
 This is what the `document` type in `drive.ksl` models. The type declares its workspace and derives each permission from the corresponding workspace permission:
 
@@ -374,7 +374,7 @@ Note the two differences from the workspace-level patterns below: the object is 
 For list endpoints, `StreamedListObjects` can return the accessible document IDs directly instead of workspace IDs — see [Protect a list endpoint](/docs/building-with-kessel/how-to/protect-list/).
 
 <Aside type="note">
-  Native representation requires reporting every resource to Kessel Inventory and keeping it in sync as resources are created, updated, and deleted. See [Add a resource type](/docs/building-with-kessel/how-to/add-resource-type/) for how to model and report your resources. If you are not reporting resources individually, use one of the workspace-level patterns below.
+  If your service owns the workspace assignment, [update the tuple](../manage-relationships/) when a document moves and delete it when the document is removed. If you keep the assignment only in your application, use a workspace-level check.
 </Aside>
 
 ### Workspace-scoped roles (per-team access)
@@ -561,7 +561,7 @@ Use the returned workspace IDs to filter your database query (e.g., `WHERE works
 />
 
 <LinkCard
-  title="Add a resource type"
-  description="Model your resources natively in Kessel and report them to Inventory."
+  title="Define an object type and its relations"
+  description="Declare the workspace relation for a document."
   href="/docs/building-with-kessel/how-to/add-resource-type/"
 />
