@@ -1,5 +1,3 @@
-import com.google.protobuf.Struct;
-import com.google.protobuf.Value;
 import com.nimbusds.jose.util.Pair;
 import io.grpc.ManagedChannel;
 import io.grpc.StatusRuntimeException;
@@ -9,61 +7,18 @@ import org.project_kessel.api.inventory.v1beta2.*;
 public class Example {
     public static void main(String[] args) {
         //#region setup
-        String kesselEndpoint = System.getenv().getOrDefault("KESSEL_ENDPOINT", "localhost:9081");
+        String kesselEndpoint = "localhost:9081";
 
         Pair<KesselInventoryServiceBlockingStub, ManagedChannel> clientAndChannel =
             new ClientBuilder(kesselEndpoint)
-                .insecure()
+                .insecure() // Local development only.
                 .build();
         KesselInventoryServiceBlockingStub client = clientAndChannel.getLeft();
         //#endregion
 
         try {
-            //#region report
-            ReportResourceRequest reportResourceRequest = ReportResourceRequest
-                .newBuilder()
-                .setType("document")
-                .setReporterType("drive")
-                .setReporterInstanceId("drive-1")
-                .setRepresentations(
-                    ResourceRepresentations
-                        .newBuilder()
-                        .setMetadata(
-                            RepresentationMetadata
-                                .newBuilder()
-                                .setLocalResourceId("doc-123")
-                                .setApiHref("https://drive.example.com/document/123")
-                                .setConsoleHref("https://www.console.com/drive/documents")
-                                .setReporterVersion("2.7.16")
-                                .build()
-                        )
-                        .setCommon(
-                            Struct
-                                .newBuilder()
-                                .putFields("workspace_id", Value.newBuilder().setStringValue("workspace-1").build())
-                                .build()
-                        )
-                        .setReporter(
-                            Struct
-                                .newBuilder()
-                                .putFields("document_id", Value.newBuilder().setStringValue("doc-123").build())
-                                .putFields("document_name", Value.newBuilder().setStringValue("My Important Document").build())
-                                .putFields("document_type", Value.newBuilder().setStringValue("document").build())
-                                .putFields("created_at", Value.newBuilder().setStringValue("2025-08-31T10:30:00Z").build())
-                                .putFields("file_size", Value.newBuilder().setNumberValue(2048576).build())
-                                .putFields("owner_id", Value.newBuilder().setStringValue("user-1").build())
-                                .build()
-                        )
-                        .build()
-                )
-                .build();
-
-            client.reportResource(reportResourceRequest);
-            //#endregion
-
             //#region check
-            // NOTE: You may need to wait for replication and caches to update.
-            CheckRequest checkRequest = CheckRequest
+            CheckForUpdateRequest checkRequest = CheckForUpdateRequest
                 .newBuilder()
                 .setObject(
                     ResourceReference
@@ -89,15 +44,14 @@ public class Example {
                 )
                 .build();
 
-            CheckResponse response = client.check(checkRequest);
-            System.out.println("Check response received successfully:");
-            System.out.println(response);
-            //#endregion
-        } catch (StatusRuntimeException statusException) {
-            System.out.println("gRPC error occurred:");
-            statusException.printStackTrace();
+            CheckForUpdateResponse response = client.checkForUpdate(checkRequest);
+            System.out.println(response.getAllowed());
+        } catch (StatusRuntimeException e) {
+            System.err.println(e.getStatus());
+            throw e;
         } finally {
             clientAndChannel.getRight().shutdown();
         }
+        //#endregion
     }
 }
