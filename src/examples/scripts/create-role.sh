@@ -4,7 +4,7 @@ grpcurl -plaintext -d '{
   "upsert": true,
   "tuples": [{
     "resource": {"type": {"namespace": "rbac", "name": "role"}, "id": "drive-viewer"},
-    "relation": "view_document",
+    "relation": "drive_document_view",
     "subject": {
       "subject": {"type": {"namespace": "rbac", "name": "principal"}, "id": "*"}
     }

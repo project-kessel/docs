@@ -5,7 +5,7 @@ grpcurl -plaintext -d '{
   "tuples": [
     {
       "resource": {"type": {"namespace": "rbac", "name": "role_binding"}, "id": "binding-1"},
-      "relation": "granted",
+      "relation": "role",
       "subject": {
         "subject": {"type": {"namespace": "rbac", "name": "role"}, "id": "drive-viewer"}
       }
@@ -19,7 +19,7 @@ grpcurl -plaintext -d '{
     },
     {
       "resource": {"type": {"namespace": "rbac", "name": "workspace"}, "id": "workspace-1"},
-      "relation": "user_grant",
+      "relation": "binding",
       "subject": {
         "subject": {"type": {"namespace": "rbac", "name": "role_binding"}, "id": "binding-1"}
       }

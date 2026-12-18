@@ -8,10 +8,7 @@ import CodeExamples from 'src/components/CodeExamples.astro';
 
 export const gettingStartedExamples = import.meta.glob('/src/examples/getting-started/example.*', { query: '?raw', eager: true, import: 'default' });
 
-import driveSchema from 'src/examples/drive.ksl?raw';
-import rbacSchema from 'src/examples/rbac.ksl?raw';
-import kesselSchema from 'src/examples/kessel.ksl?raw';
-import schemaZed from 'src/examples/schema.zed?raw';
+import documentSchema from 'src/examples/getting-started/document.star?raw';
 import createRoleScript from 'src/examples/scripts/create-role.sh?raw';
 import createRoleBindingScript from 'src/examples/scripts/create-role-binding.sh?raw';
 import linkDocument from 'src/examples/scripts/link-document.sh?raw';
@@ -26,21 +23,19 @@ In this tutorial, you'll give Sarah permission to view documents in a workspace.
 You'll need Go, Git, Make, `curl`, `yq` and Docker or Podman with Compose. See [Run locally with Docker Compose](/docs/building-with-kessel/how-to/run-with-docker/#prerequisites) for installation details.
 
 <Steps>
-1. **Install the Kessel schema compiler.**
+1. **Install the KSL compiler.** You'll use it to generate the SpiceDB schema.
 
     <Tabs>
       <TabItem label="Install via go install (recommended)">
-        Install the KSL compiler directly from GitHub:
-
         ```bash
-        go install github.com/project-kessel/ksl-schema-language/cmd/ksl@latest
+        go install github.com/project-kessel/ksl-schema-language/cmd/ksl@v0.1.2
         ```
       </TabItem>
       <TabItem label="Build from source">
         Alternatively, you can clone the repository and build locally:
 
         ```bash
-        git clone https://github.com/project-kessel/ksl-schema-language.git
+        git clone --depth 1 --branch v0.1.2 https://github.com/project-kessel/ksl-schema-language.git
         (cd ksl-schema-language && make build)
         export PATH="$PWD/ksl-schema-language/bin:$PATH"
         ```
@@ -75,30 +70,34 @@ You'll need Go, Git, Make, `curl`, `yq` and Docker or Podman with Compose. See [
     ```
 </Steps>
 
-## Configure resources
+<span id="configure-resources"></span>
+
+## Define the authorization schema
 
 <Steps>
-1. **Save the base schemas.** Run both commands in `kessel-getting-started`. The RBAC schema defines principals, roles, role bindings and workspaces.
-
-    <Code code={createFile('kessel.ksl', kesselSchema)} lang="bash" />
-
-    <Code code={createFile('rbac.ksl', rbacSchema)} lang="bash" />
-
-2. **Define the document type.** Each `drive/document` has a `workspace` relation. The rule `view: workspace.view_document` lets anyone with `view_document` on the workspace view its documents.
-
-    <Code code={createFile('drive.ksl', driveSchema)} lang="bash" />
-
-3. **Compile the schemas.** This generates `schema.zed` for SpiceDB.
+1. **Get the base schemas and build the Starlark interpreter.** Run these commands in `kessel-getting-started`. The RBAC schema defines principals, roles, role bindings and workspaces.
 
     ```bash
-    ksl kessel.ksl rbac.ksl drive.ksl
+    base=https://raw.githubusercontent.com/project-kessel/rbac-config/6f3beb597c24b1d5fd04b3959c1f17432ca6b202/configs/prod/schemas/src
+    curl -fsSLO "$base/kessel.ksl"
+    curl -fsSLO "$base/rbac.ksl"
+    git clone --depth 1 https://github.com/project-kessel/starlark-unified-schema.git
+    cd starlark-unified-schema
+    make build-interpreter
+    mkdir -p schema/document/reporters/drive
     ```
 
-    <details>
-        <summary>Example generated <code>schema.zed</code> file</summary>
+2. **Define the document type in Starlark.** Each `drive/document` belongs to one workspace. Anyone with `drive_document_view` on that workspace can `view` the document.
 
-        <Code code={schemaZed} lang="text" title="schema.zed" />
-    </details>
+    <Code code={createFile('schema/document/reporters/drive/document.star', documentSchema)} lang="bash" />
+
+3. **Compile the schema.** The interpreter generates `drive.json`. The KSL compiler combines it with the base schemas to produce `schema.zed` for SpiceDB.
+
+    ```bash
+    KSL_OUTPUT_DIR=.. ./bin/interpreter document/reporters/drive/document.star
+    cd ..
+    ksl kessel.ksl rbac.ksl drive.json
+    ```
 </Steps>
 
 ## Install and run Kessel
@@ -128,7 +127,7 @@ Look for `CreateTuples` and `DeleteTuples`. If the connection fails, [check the 
 Run the following commands in order. Each call returns a consistency token. With `upsert` enabled, you can repeat the same write.
 
 <Steps>
-1. **Create a viewer role.** The `drive-viewer` role grants `view_document`. The next step determines who gets the role and where it applies.
+1. **Create a viewer role.** The `drive-viewer` role grants `drive_document_view`. The next step determines who gets the role and where it applies.
 
     <Code code={createRoleScript} lang="bash" frame="terminal" />
 
